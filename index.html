@@ -876,6 +876,35 @@
     applyRemote(snap.val());
   });
 
+  // ===== ערוץ נפרד לפקודת סיבוב הגלגל =====
+  const spinRef = ref(db, "spinCommand");
+  let lastSpinAt = 0;
+
+  // שליחת פקודת סיבוב לכל המכשירים (נקרא מהסקריפט הראשי)
+  window.__sendSpin = function (results, winnerIdx) {
+    set(spinRef, {
+      t: Date.now(),
+      by: CLIENT_ID,
+      results: results,
+      winnerIdx: winnerIdx
+    }).catch(e => console.warn("Spin push failed:", e));
+  };
+
+  onValue(spinRef, snap => {
+    const cmd = snap.val();
+    if (!cmd || !cmd.results) return;
+    // התעלם מפקודות ישנות (למשל בטעינת הדף)
+    if (cmd.t <= lastSpinAt) return;
+    // התעלם מפקודות ישנות מ-30 שניות
+    if (Date.now() - cmd.t > 30000) { lastSpinAt = cmd.t; return; }
+    lastSpinAt = cmd.t;
+    const isMine = cmd.by === CLIENT_ID;
+    if (window.__runSpinRemote) {
+      // רק החלון ששלח מיישם את אפקט הזמן
+      window.__runSpinRemote(cmd.results, cmd.winnerIdx, isMine);
+    }
+  });
+
   // חיווי חיבור
   window.__firebaseStatus = "connecting";
   const connRef = ref(db, ".info/connected");
@@ -1233,24 +1262,21 @@
       return;
     }
     const winnerIdx = Math.floor(Math.random() * valid.length);
-    // שידור לכל החלונות (כולל OBS) — כולל האפקט של המנצח
-    const cmd = { t: Date.now(), results: valid, winnerIdx };
-    localStorage.setItem("live24_spin_cmd", JSON.stringify(cmd));
-    runSpin(valid, winnerIdx, true); // true = החלון הזה מיישם את אפקט הזמן
+    ensureAudio(); // הפעלת אודיו בלחיצת המשתמש
+    if (window.__sendSpin) {
+      // שידור דרך Firebase — יגיע לכל המכשירים כולל OBS
+      window.__sendSpin(valid, winnerIdx);
+    } else {
+      // גיבוי: אין Firebase — מריצים מקומית בלבד
+      runSpin(valid, winnerIdx, true);
+    }
   }
 
-  // האזנה לפקודת סיבוב מחלון אחר (חלון השליטה → חלון ה-OBS)
-  window.addEventListener("storage", (e) => {
-    if (e.key === "live24_spin_cmd" && e.newValue) {
-      try {
-        const cmd = JSON.parse(e.newValue);
-        if (cmd && cmd.results && typeof cmd.winnerIdx === "number" && !spinning) {
-          // רק חלון אחד מיישם את אפקט הזמן (החלון ששלח). כאן — לא מיישמים שוב.
-          runSpin(cmd.results, cmd.winnerIdx, false);
-        }
-      } catch {}
-    }
-  });
+  // נקרא כשמגיעה פקודת סיבוב מ-Firebase (מכל מכשיר, כולל זה)
+  window.__runSpinRemote = function (items, winnerIdx, applyEffect) {
+    if (spinning) return;
+    runSpin(items, winnerIdx, applyEffect);
+  };
 
   function runSpin(items, winnerIdx, applyEffect) {
     if (spinning) return;
