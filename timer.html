@@ -1,0 +1,1651 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>24H Countdown Timer</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Baloo+2:wght@800&family=Fredoka:wght@700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    background: transparent;
+    overflow: hidden;
+    height: 100vh;
+  }
+  body {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+  .timer-box {
+    text-align: center;
+    padding: 20px 40px;
+  }
+  .label {
+    font-family: 'Fredoka', sans-serif;
+    color: var(--label-color, #8ba8ff);
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    margin-bottom: 0;
+    text-transform: uppercase;
+    text-shadow: 2px 2px 0 rgba(90,120,220,0.35);
+  }
+  .progress-track {
+    position: relative;
+    width: 460px;
+    max-width: 80vw;
+    height: 12px;
+    margin: 14px auto 14px;
+    top: 10px;
+    background: rgba(120,130,170,0.22);
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow: inset 0 1px 3px rgba(0,0,0,0.2);
+  }
+  .progress-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    width: 100%;
+    border-radius: 20px;
+    background: linear-gradient(90deg, var(--c-bot, #6b86ef), var(--c-mid, #7d97f5), var(--c-top, #aec2ff));
+    transition: width 0.5s linear;
+  }
+  .time {
+    font-family: 'Fredoka One', 'Baloo 2', sans-serif;
+    font-weight: 400;
+    font-size: 150px;
+    letter-spacing: 4px;
+    line-height: 1;
+    direction: ltr;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+  }
+  /* כל תו נפרד — עם שתי שכבות ל-cross-fade */
+  .time .ch {
+    position: relative;
+    display: inline-block;
+    text-align: center;
+    height: 1em;
+  }
+  .time .ch.digit { width: 0.62em; }
+  .time .ch.colon { width: 0.34em; }
+  .time .ch .layer {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: opacity 0.5s ease-in-out;
+
+    /* הגרדיאנט והצל על כל תו */
+    background: linear-gradient(180deg, var(--c-top, #aec2ff) 0%, var(--c-mid, #7d97f5) 55%, var(--c-bot, #6b86ef) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter:
+      drop-shadow(5px 6px 0 var(--shadow, rgba(95,120,215,0.6)))
+      drop-shadow(8px 10px 5px rgba(70,95,190,0.4));
+  }
+  .time .ch .layer.out { opacity: 0; }
+  .time::selection { background: transparent; }
+
+  .finished {
+    background: linear-gradient(180deg, #ff9a9a 0%, #ff5c5c 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    font-size: 100px;
+  }
+
+  /* במה שמכילה גם את הטיימר וגם את גלגל המזל */
+  .stage {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 190px;
+  }
+  .stage .time {
+    transition: opacity 0.6s ease-in-out, transform 0.6s ease-in-out;
+  }
+  .stage.spinning .time {
+    opacity: 0;
+    transform: scale(0.8);
+    pointer-events: none;
+  }
+  .wheel-box {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    opacity: 0;
+    transform: scale(0.8);
+    pointer-events: none;
+    transition: opacity 0.6s ease-in-out, transform 0.6s ease-in-out;
+  }
+  .stage.spinning .wheel-box {
+    opacity: 1;
+    transform: scale(1);
+  }
+  .wheel-display {
+    min-width: 360px;
+    max-width: 90vw;
+    padding: 40px 50px;
+    border-radius: 28px;
+    background: linear-gradient(160deg, var(--c-top, #aec2ff), var(--c-bot, #6b86ef));
+    box-shadow: 0 12px 40px rgba(0,0,0,0.35),
+                inset 0 0 0 6px rgba(255,255,255,0.25);
+    font-family: 'Fredoka One', 'Baloo 2', sans-serif;
+    font-size: 64px;
+    color: #fff;
+    text-align: center;
+    text-shadow: 3px 4px 0 rgba(0,0,0,0.2);
+    line-height: 1.1;
+    word-break: break-word;
+  }
+  /* מעבר fade רך בין פריטים בזמן הגלגול */
+  .wheel-display .witem {
+    transition: opacity 0.12s ease-in-out;
+  }
+  .wheel-display.landed {
+    animation: wheelPop 0.5s ease-out;
+  }
+  @keyframes wheelPop {
+    0% { transform: scale(1); }
+    40% { transform: scale(1.12); }
+    100% { transform: scale(1); }
+  }
+
+  /* כפתורי שליטה */
+  .controls {
+    margin-top: 120px;
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    direction: rtl;
+  }
+  .controls button {
+    font-family: 'Fredoka', sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    color: #fff;
+    background: #7d97f5;
+    border: none;
+    border-radius: 12px;
+    padding: 12px 22px;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #5f78d7;
+    transition: transform .05s, filter .05s;
+  }
+  .controls button:hover { filter: brightness(1.1); }
+  .controls button:active { transform: translateY(3px); box-shadow: 0 1px 0 #5f78d7; }
+  .controls button.restart { background: #f0a05f; box-shadow: 0 4px 0 #d0803f; }
+  .controls button.addhour { background: #5fc98a; box-shadow: 0 4px 0 #3fa96a; }
+  .controls button.settime { background: #a97ff0; box-shadow: 0 4px 0 #895fd0; }
+  .controls button.spin { background: #f5a623; box-shadow: 0 4px 0 #d08800; }
+
+  /* פאנל צבע */
+  .panel-toggle {
+    position: fixed;
+    top: 14px; right: 14px;
+    z-index: 20;
+    font-family: 'Fredoka', sans-serif;
+    font-size: 22px;
+    background: rgba(125,151,245,0.9);
+    color: #fff;
+    border: none;
+    border-radius: 50%;
+    width: 46px; height: 46px;
+    cursor: pointer;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.3);
+  }
+  .panel {
+    position: fixed;
+    top: 70px; right: 14px;
+    z-index: 20;
+    background: rgba(30,35,60,0.92);
+    backdrop-filter: blur(6px);
+    border-radius: 16px;
+    padding: 20px;
+    width: 300px;
+    max-height: 88vh;
+    overflow-y: auto;
+    font-family: 'Fredoka', sans-serif;
+    color: #fff;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    display: none;
+  }
+  .panel.open { display: block; }
+  .panel h3 { font-size: 17px; margin-bottom: 16px; text-align: center; }
+  .fb-status {
+    text-align: center;
+    font-size: 12px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    margin-bottom: 14px;
+    background: rgba(255,255,255,0.1);
+    color: #9aa3c8;
+  }
+  .fb-status.on { background: rgba(47,224,143,0.18); color: #2fe08f; }
+  .fb-status.off { background: rgba(224,102,102,0.18); color: #ff9a9a; }
+
+  /* סליידר הגוון */
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: center;
+    margin-bottom: 16px;
+  }
+  .color-tip {
+    position: fixed;
+    z-index: 50;
+    background: rgba(20,22,34,0.95);
+    color: #fff;
+    font-family: 'Fredoka', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 5px 12px;
+    border-radius: 8px;
+    pointer-events: none;
+    transform: translateX(-50%);
+    opacity: 0;
+    transition: opacity .12s;
+    white-space: nowrap;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+  }
+  .color-tip.show { opacity: 1; }
+  .presets .sw {
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 3px solid rgba(255,255,255,0.25);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+    transition: transform .1s, border-color .1s;
+  }
+  .presets .sw:hover { transform: scale(1.12); }
+  .presets .sw.active { border-color: #fff; transform: scale(1.12); }
+  .slider-sub {
+    color: #9aa3c8;
+    font-size: 13px;
+    text-align: center;
+    margin-bottom: 8px;
+  }
+  .hue-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    direction: ltr;
+    width: 100%;
+    height: 16px;
+    border-radius: 10px;
+    outline: none;
+    background: linear-gradient(to right,
+      hsl(0,70%,65%), hsl(60,70%,65%), hsl(120,70%,65%),
+      hsl(180,70%,65%), hsl(240,70%,65%), hsl(300,70%,65%), hsl(360,70%,65%));
+    cursor: pointer;
+    margin-bottom: 18px;
+  }
+  .hue-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    background: #fff;
+    border: 3px solid #333;
+    cursor: pointer;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.4);
+  }
+  .hue-slider::-moz-range-thumb {
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    background: #fff;
+    border: 3px solid #333;
+    cursor: pointer;
+  }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    direction: rtl;
+    font-size: 15px;
+    margin-bottom: 16px;
+    cursor: pointer;
+  }
+  .toggle-row input[type="checkbox"] {
+    width: 20px; height: 20px;
+    cursor: pointer;
+    accent-color: #7d97f5;
+  }
+  .results-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 12px;
+    max-height: 300px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 2px 4px 2px 2px;
+    scrollbar-width: thin;
+    scrollbar-color: #2fe08f transparent;
+  }
+  .results-list::-webkit-scrollbar { width: 8px; }
+  .results-list::-webkit-scrollbar-thumb {
+    background: #2fe08f;
+    border-radius: 8px;
+  }
+  .results-list::-webkit-scrollbar-track { background: transparent; }
+  .result-card {
+    background: #2fe08f;
+    border-radius: 16px;
+    box-shadow: 0 4px 0 #22b56f;
+    overflow: hidden;
+    transition: box-shadow .1s;
+    flex-shrink: 0;
+  }
+  .result-card .card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 16px 16px;
+    cursor: pointer;
+    direction: rtl;
+  }
+  .result-card .rtext {
+    flex: 1;
+    background: transparent;
+    border: none;
+    color: #0c3b25;
+    font-family: 'Fredoka One', 'Fredoka', sans-serif;
+    font-size: 22px;
+    font-weight: 700;
+    text-align: right;
+    outline: none;
+    min-width: 0;
+  }
+  .result-card .rtext::placeholder { color: rgba(12,59,37,0.5); }
+  .result-card .chevron {
+    color: #0c3b25;
+    font-size: 15px;
+    transition: transform .2s;
+    flex-shrink: 0;
+    opacity: 0.7;
+  }
+  .result-card.open .chevron { transform: rotate(180deg); }
+  .result-card .del-head {
+    background: rgba(224,75,75,0.9);
+    border: none;
+    border-radius: 8px;
+    color: #fff;
+    width: 30px; height: 30px;
+    cursor: pointer;
+    font-size: 15px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .result-card .del-head:hover { filter: brightness(1.15); }
+  .result-card .badge {
+    font-size: 13px;
+    font-weight: 700;
+    color: #0c3b25;
+    background: rgba(255,255,255,0.35);
+    border-radius: 8px;
+    padding: 2px 8px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .result-card .badge.none { display: none; }
+  /* אזור ההגדרות הנפתח */
+  .result-card .card-body {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height .25s ease;
+    background: rgba(255,255,255,0.18);
+  }
+  .result-card.open .card-body { max-height: 160px; }
+  .card-body-inner {
+    padding: 14px 16px;
+    direction: rtl;
+  }
+  .card-body .eff-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .card-body label.eff-label {
+    font-size: 13px;
+    color: #0c3b25;
+    font-weight: 700;
+    width: 100%;
+    margin-bottom: 6px;
+  }
+  .card-body select.rmode,
+  .card-body input.rmin {
+    background: #fff;
+    border: 2px solid #22b56f;
+    border-radius: 9px;
+    color: #0c3b25;
+    font-family: 'Fredoka', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 7px 9px;
+    outline: none;
+  }
+  .card-body input.rmin { width: 64px; -moz-appearance:textfield; text-align:center; }
+  .card-body input.rmin::-webkit-outer-spin-button,
+  .card-body input.rmin::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+  .card-body .del {
+    margin-right: auto;
+    background: #e04b4b;
+    border: none;
+    border-radius: 9px;
+    color: #fff;
+    font-family: 'Fredoka', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 7px 12px;
+    cursor: pointer;
+  }
+  .card-body .del:hover { filter: brightness(1.1); }
+  .add-result {
+    width: 100%;
+    background: #2fe08f;
+    border: none;
+    border-radius: 16px;
+    color: #0c3b25;
+    font-family: 'Fredoka One', 'Fredoka', sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    padding: 15px;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #22b56f;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    direction: rtl;
+  }
+  .add-result:hover { filter: brightness(1.05); }
+  .add-result:active { transform: translateY(3px); box-shadow: 0 1px 0 #22b56f; }
+  .add-result .plus { color: #7d5fe0; font-size: 22px; }
+  .panel .reset-colors {
+    width: 100%;
+    font-family: 'Fredoka', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    color: #fff;
+    background: #e06666;
+    border: none;
+    border-radius: 10px;
+    padding: 11px;
+    cursor: pointer;
+  }
+  .panel .reset-colors:hover { filter: brightness(1.1); }
+
+  body.hidecontrols .controls,
+  body.hidecontrols .panel-toggle,
+  body.hidecontrols .panel,
+  body.hidecontrols .overlay { display: none !important; }
+
+  /* חלון אישור איפוס */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    display: none;
+    justify-content: center;
+    align-items: center;
+    z-index: 40;
+  }
+  .overlay.open { display: flex; }
+  .confirm-box {
+    background: rgba(90,90,90,0.96);
+    border-radius: 24px;
+    padding: 34px 46px 40px;
+    text-align: center;
+    font-family: 'Fredoka', sans-serif;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+    direction: rtl;
+  }
+  .confirm-box .q1 {
+    color: #fff;
+    font-size: 30px;
+    font-weight: 700;
+    text-shadow: 2px 2px 3px rgba(0,0,0,0.4);
+  }
+  .confirm-box .q2 {
+    color: #ff2d2d;
+    font-size: 30px;
+    font-weight: 700;
+    margin-bottom: 30px;
+    text-shadow: 2px 2px 3px rgba(0,0,0,0.4);
+  }
+  .confirm-btns {
+    display: flex;
+    gap: 26px;
+    justify-content: center;
+  }
+  .confirm-btns button {
+    font-family: 'Fredoka One', 'Fredoka', sans-serif;
+    font-size: 40px;
+    font-weight: 700;
+    color: #fff;
+    border: none;
+    border-radius: 16px;
+    padding: 10px 46px;
+    cursor: pointer;
+    text-shadow: 2px 2px 3px rgba(0,0,0,0.45);
+    transition: transform .05s, filter .05s;
+  }
+  .confirm-btns button:hover { filter: brightness(1.1); }
+  .confirm-btns button:active { transform: translateY(3px); }
+  .btn-yes { background: #e01e1e; box-shadow: 0 5px 0 #a01414; }
+  .btn-no  { background: #f5e100; color: #fff; box-shadow: 0 5px 0 #c0b000; }
+
+  /* בורר זמן בסטייל טלפון */
+  .picker-box {
+    background: rgba(40,44,66,0.97);
+    border-radius: 24px;
+    padding: 26px 30px 30px;
+    text-align: center;
+    font-family: 'Fredoka', sans-serif;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+    direction: rtl;
+  }
+  .picker-title {
+    color: #fff;
+    font-size: 22px;
+    font-weight: 700;
+    margin-bottom: 20px;
+  }
+  .wheels {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+    direction: ltr;
+  }
+  .wheel-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+  }
+  .manual-hours {
+    position: absolute;
+    top: 60px;
+    width: 78px;
+    height: 60px;
+    background: #2a2e44;
+    border: 2px solid #a97ff0;
+    border-radius: 10px;
+    color: #fff;
+    font-family: 'Fredoka', sans-serif;
+    font-size: 34px;
+    font-weight: 700;
+    text-align: center;
+    z-index: 5;
+    -moz-appearance: textfield;
+  }
+  .manual-hours::-webkit-outer-spin-button,
+  .manual-hours::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .picker-hint {
+    color: #9aa3c8;
+    font-size: 12px;
+    margin-top: 14px;
+  }
+  .wheel-label {
+    color: #9aa3c8;
+    font-size: 13px;
+    margin-top: 8px;
+  }
+  .wheel {
+    width: 78px;
+    height: 180px;
+    overflow-y: scroll;
+    scroll-snap-type: y mandatory;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    /* מסכת דהייה למעלה ולמטה */
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
+  }
+  .wheel::-webkit-scrollbar { display: none; }
+  .wheel .item {
+    height: 60px;
+    line-height: 60px;
+    scroll-snap-align: center;
+    color: #fff;
+    font-size: 38px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.35;
+    transition: opacity .15s, transform .15s;
+  }
+  .wheel .item.sel { opacity: 1; transform: scale(1.15); }
+  .wheel .pad { height: 60px; scroll-snap-align: none; }
+  .wheel-colon {
+    color: #fff;
+    font-size: 38px;
+    font-weight: 700;
+    line-height: 180px;
+    height: 180px;
+  }
+  .wheel-center-line {
+    position: absolute;
+    top: 60px;
+    left: 0; right: 0;
+    height: 60px;
+    border-top: 2px solid rgba(169,127,240,0.5);
+    border-bottom: 2px solid rgba(169,127,240,0.5);
+    pointer-events: none;
+    z-index: -1;
+  }
+  .picker-btns {
+    display: flex;
+    gap: 16px;
+    justify-content: center;
+    margin-top: 24px;
+    direction: rtl;
+  }
+  .picker-btns button {
+    font-family: 'Fredoka', sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    color: #fff;
+    border: none;
+    border-radius: 12px;
+    padding: 12px 34px;
+    cursor: pointer;
+    transition: filter .05s, transform .05s;
+  }
+  .picker-btns button:hover { filter: brightness(1.1); }
+  .picker-btns button:active { transform: translateY(3px); }
+  .pick-ok { background: #5fc98a; box-shadow: 0 4px 0 #3fa96a; }
+  .pick-cancel { background: #888; box-shadow: 0 4px 0 #666; }
+</style>
+</head>
+<body>
+  <div class="color-tip" id="colorTip"></div>
+  <button class="panel-toggle" onclick="togglePanel()">🎨</button>
+  <div class="panel" id="panel">
+    <h3>צבע הטיימר</h3>
+    <div id="fbStatus" class="fb-status">☁️ מתחבר...</div>
+    <div class="presets" id="presets"></div>
+    <div class="slider-sub">גוון חופשי</div>
+    <input type="range" class="hue-slider" id="hue" min="0" max="360" value="230">
+    <label class="toggle-row">
+      <span>הצג שניות</span>
+      <input type="checkbox" id="showSec" checked>
+    </label>
+    <label class="toggle-row">
+      <span>גלגל מזל 🎡</span>
+      <input type="checkbox" id="wheelEnable">
+    </label>
+    <div id="wheelSettings" style="display:none">
+      <div class="slider-sub" style="margin-top:4px">תוצאות בגלגל</div>
+      <div id="resultsList" class="results-list"></div>
+      <button class="add-result" onclick="addResult()"><span class="plus">➕</span> הוסף תוצאה</button>
+      <label class="toggle-row" style="margin-top:14px">
+        <span>סאונד 🔊</span>
+        <input type="checkbox" id="wheelSound" checked>
+      </label>
+    </div>
+    <button class="reset-colors" onclick="resetColors()">איפוס צבע</button>
+  </div>
+
+  <div class="overlay" id="confirmOverlay">
+    <div class="confirm-box">
+      <div class="q1">אתה בטוח שאתה רוצה</div>
+      <div class="q2">להתחיל מחדש!!</div>
+      <div class="confirm-btns">
+        <button class="btn-yes" onclick="confirmRestart()">כן</button>
+        <button class="btn-no" onclick="closeConfirm()">לא</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="timeOverlay">
+    <div class="picker-box">
+      <div class="picker-title">בחר זמן לטיימר</div>
+      <div class="wheels">
+        <div class="wheel-group">
+          <div class="wheel" id="wheelH" ondblclick="openManualHours()"></div>
+          <input type="number" id="manualHours" class="manual-hours" min="0" style="display:none">
+          <div class="wheel-label">שעות</div>
+        </div>
+        <div class="wheel-colon">:</div>
+        <div class="wheel-group">
+          <div class="wheel" id="wheelM"></div>
+          <div class="wheel-label">דקות</div>
+        </div>
+        <div class="wheel-colon">:</div>
+        <div class="wheel-group">
+          <div class="wheel" id="wheelS"></div>
+          <div class="wheel-label">שניות</div>
+        </div>
+        <div class="wheel-center-line"></div>
+      </div>
+      <div class="picker-hint">טיפ: לחיצה כפולה על השעות להזנה ידנית (מעל 100)</div>
+      <div class="picker-btns">
+        <button class="pick-ok" onclick="applyTimePicker()">אישור</button>
+        <button class="pick-cancel" onclick="closeTimePicker()">ביטול</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="timer-box">
+    <div class="label" id="label">זמן שנותר</div>
+    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="stage">
+      <div class="time" id="time">24:00:00</div>
+      <div class="wheel-box" id="wheelBox">
+        <div class="wheel-display" id="wheelDisplay"></div>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="toggleBtn" onclick="toggle()">⏸️ עצור</button>
+      <button class="restart" onclick="askRestart()">🔄 התחל מחדש</button>
+      <button class="addhour" onclick="addHour()">➕ שעה</button>
+      <button class="settime" onclick="openTimePicker()">⏱️ קבע זמן</button>
+      <button class="spin" id="spinBtn" onclick="spinWheel()" style="display:none">🎲 סובב</button>
+    </div>
+  </div>
+
+<!-- ===== Firebase: סנכרון בין מחשבים ===== -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getDatabase, ref, onValue, set, get, child }
+    from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyA55B6nGZPmq1vmK3u5zX50C3rK8z-5lXU",
+    authDomain: "live-timer-and-stuff.firebaseapp.com",
+    databaseURL: "https://live-timer-and-stuff-default-rtdb.firebaseio.com",
+    projectId: "live-timer-and-stuff",
+    storageBucket: "live-timer-and-stuff.firebasestorage.app",
+    messagingSenderId: "814213964646",
+    appId: "1:814213964646:web:7da5dc8c8b401f601b9ea7"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+  const stateRef = ref(db, "timerState");
+
+  // מזהה ייחודי לחלון הזה — כדי לא להגיב לשינויים שאנחנו עצמנו שלחנו
+  const CLIENT_ID = Math.random().toString(36).slice(2) + Date.now();
+
+  // המפתחות שמסונכרנים לענן
+  const SYNC_KEYS = [
+    "live24_end_time", "live24_remaining", "live24_paused", "live24_full",
+    "live24_hue", "live24_preset", "live24_showsec",
+    "live24_wheel_on", "live24_wheel_items", "live24_wheel_sound"
+  ];
+
+  let applyingRemote = false; // דגל: אנחנו כרגע מיישמים שינוי מהענן
+  let ready = false;
+
+  // אוסף את המצב המקומי לאובייקט אחד
+  function collectLocal() {
+    const data = { _by: CLIENT_ID, _at: Date.now() };
+    SYNC_KEYS.forEach(k => {
+      const v = localStorage.getItem(k);
+      if (v !== null) data[k] = v;
+    });
+    return data;
+  }
+
+  // שולח את המצב המקומי לענן
+  let pushTimer = null;
+  function pushState() {
+    if (applyingRemote || !ready) return;
+    clearTimeout(pushTimer);
+    // דיליי קטן כדי לא להציף בכתיבות
+    pushTimer = setTimeout(() => {
+      set(stateRef, collectLocal()).catch(e => console.warn("Firebase push failed:", e));
+    }, 150);
+  }
+
+  // מיישם מצב שהגיע מהענן על ה-localStorage המקומי
+  function applyRemote(data) {
+    if (!data || data._by === CLIENT_ID) return; // התעלם משינויים שלנו
+    applyingRemote = true;
+    let changed = false;
+    SYNC_KEYS.forEach(k => {
+      const remote = data[k];
+      const local = localStorage.getItem(k);
+      if (remote === undefined || remote === null) {
+        if (local !== null) { localStorage.removeItem(k); changed = true; }
+      } else if (String(remote) !== local) {
+        localStorage.setItem(k, remote);
+        changed = true;
+      }
+    });
+    applyingRemote = false;
+    if (changed) {
+      // רענון הדף כדי שכל הממשק (צבעים, גלגל, טיימר) ייטען מחדש נכון
+      window.__firebaseRemoteUpdate && window.__firebaseRemoteUpdate();
+    }
+  }
+
+  // עוטף את localStorage כך שכל כתיבה מסונכרנת אוטומטית
+  const _set = localStorage.setItem.bind(localStorage);
+  const _remove = localStorage.removeItem.bind(localStorage);
+  localStorage.setItem = function (k, v) {
+    _set(k, v);
+    if (SYNC_KEYS.includes(k)) pushState();
+  };
+  localStorage.removeItem = function (k) {
+    _remove(k);
+    if (SYNC_KEYS.includes(k)) pushState();
+  };
+
+  // טעינה ראשונית: קודם מושכים את המצב מהענן
+  get(stateRef).then(snap => {
+    const data = snap.val();
+    if (data) {
+      applyingRemote = true;
+      SYNC_KEYS.forEach(k => {
+        if (data[k] !== undefined && data[k] !== null) _set(k, data[k]);
+      });
+      applyingRemote = false;
+    }
+    ready = true;
+    window.__firebaseReady = true;
+    // אם לא היה כלום בענן — נעלה את המצב המקומי
+    if (!data) pushState();
+    document.dispatchEvent(new Event("firebase-ready"));
+  }).catch(e => {
+    console.warn("Firebase load failed, working offline:", e);
+    ready = true;
+    window.__firebaseReady = true;
+    document.dispatchEvent(new Event("firebase-ready"));
+  });
+
+  // מאזין לשינויים מהענן בזמן אמת
+  onValue(stateRef, snap => {
+    if (!ready) return;
+    applyRemote(snap.val());
+  });
+
+  // חיווי חיבור
+  window.__firebaseStatus = "connecting";
+  const connRef = ref(db, ".info/connected");
+  onValue(connRef, snap => {
+    window.__firebaseStatus = snap.val() ? "online" : "offline";
+    const el = document.getElementById("fbStatus");
+    if (el) {
+      el.textContent = snap.val() ? "☁️ מחובר" : "⚠️ לא מחובר";
+      el.className = "fb-status " + (snap.val() ? "on" : "off");
+    }
+  });
+</script>
+
+<script>
+  // ===== הגדרות =====
+  const TOTAL_HOURS = 24;
+  const KEY_END = "live24_end_time";
+  const KEY_REMAIN = "live24_remaining";
+  const KEY_PAUSED = "live24_paused";
+  const KEY_HUE = "live24_hue";
+  const KEY_PRESET = "live24_preset";
+  const KEY_SHOWSEC = "live24_showsec";
+  const KEY_FULL = "live24_full"; // משך מלא (ל-progress bar)
+  const KEY_WHEEL_ON = "live24_wheel_on";
+  const KEY_WHEEL_ITEMS = "live24_wheel_items";
+  const KEY_WHEEL_SOUND = "live24_wheel_sound";
+  const DEFAULT_HUE = 230; // כחול מקורי
+  // ==================
+
+  const params = new URLSearchParams(window.location.search);
+  if (params.has("hidecontrols")) document.body.classList.add("hidecontrols");
+
+  let lastStr = null;
+
+  // ---------- צבעים ----------
+  // כל preset מגדיר: swatch (עיגול), top/mid/bot (גרדיאנט הספרות), shadow, label
+  const PRESETS = [
+    { id:"blue",   name:"כחול",       sw:"#7d97f5", top:"#aec2ff", mid:"#7d97f5", bot:"#6b86ef", shadow:"rgba(95,120,215,0.6)",  label:"#8ba8ff" },
+    { id:"white",  name:"לבן",        sw:"#ffffff", top:"#ffffff", mid:"#eef1f8", bot:"#d7dced", shadow:"rgba(180,188,210,0.55)", label:"#f2f4fa" },
+    { id:"matte",  name:"שחור מט",    sw:"#5a5f6b", top:"#7d828f", mid:"#565b66", bot:"#3d414a", shadow:"rgba(30,32,38,0.55)",    label:"#8b909c" },
+    { id:"red",    name:"אדום פסטל",  sw:"#ff8a8a", top:"#ffc2c2", mid:"#ff8f8f", bot:"#f56b6b", shadow:"rgba(215,95,95,0.55)",   label:"#ffa8a8" },
+    { id:"blueC",  name:"כחול עז",    sw:"#4a90e2", top:"#bcd6ff", mid:"#5aa0f0", bot:"#3d7fd6", shadow:"rgba(60,110,200,0.55)",  label:"#7fb4f5" },
+    { id:"cyan",   name:"תכלת",       sw:"#63d3e0", top:"#c2f2f8", mid:"#63d3e0", bot:"#3fb8c8", shadow:"rgba(70,190,205,0.5)",   label:"#8fe3ec" },
+    { id:"purple", name:"סגול",       sw:"#a97ff0", top:"#d9c2ff", mid:"#a97ff0", bot:"#8f5fe0", shadow:"rgba(140,95,215,0.55)",  label:"#c2a4f5" },
+    { id:"orange", name:"כתום",       sw:"#f5a623", top:"#ffd18a", mid:"#f5a623", bot:"#e08800", shadow:"rgba(210,140,20,0.5)",  label:"#ffc46b" },
+  ];
+
+  function applyColors(c) {
+    const r = document.documentElement.style;
+    r.setProperty("--c-top", c.top);
+    r.setProperty("--c-mid", c.mid);
+    r.setProperty("--c-bot", c.bot);
+    r.setProperty("--shadow", c.shadow);
+    r.setProperty("--label-color", c.label);
+  }
+
+  // בונה צבעים מגוון יחיד (לסליידר)
+  function colorsFromHue(hue) {
+    return {
+      top:   `hsl(${hue}, 100%, 84%)`,
+      mid:   `hsl(${hue}, 82%, 72%)`,
+      bot:   `hsl(${hue}, 78%, 68%)`,
+      shadow:`hsla(${hue}, 60%, 60%, 0.6)`,
+      label: `hsl(${hue}, 100%, 77%)`,
+    };
+  }
+
+  function applyHue(hue) {
+    applyColors(colorsFromHue(hue));
+    document.getElementById("hue").value = hue;
+  }
+
+  // בניית עיגולי ה-presets
+  const presetsEl = document.getElementById("presets");
+  PRESETS.forEach(p => {
+    const sw = document.createElement("div");
+    sw.className = "sw";
+    sw.dataset.id = p.id;
+    sw.style.background = p.sw;
+    sw.onclick = () => selectPreset(p.id);
+    sw.addEventListener("mousemove", (e) => showTip(p.name, e));
+    sw.addEventListener("mouseleave", hideTip);
+    presetsEl.appendChild(sw);
+  });
+
+  // טולטיפ מותאם שעוקב אחרי העכבר
+  const tip = document.getElementById("colorTip");
+  function showTip(text, e) {
+    tip.textContent = text;
+    tip.style.left = e.clientX + "px";
+    tip.style.top = (e.clientY + 18) + "px";
+    tip.classList.add("show");
+  }
+  function hideTip() { tip.classList.remove("show"); }
+
+  function highlightPreset(id) {
+    presetsEl.querySelectorAll(".sw").forEach(s => {
+      s.classList.toggle("active", s.dataset.id === id);
+    });
+  }
+
+  function selectPreset(id) {
+    const p = PRESETS.find(x => x.id === id);
+    if (!p) return;
+    applyColors(p);
+    highlightPreset(id);
+    localStorage.setItem(KEY_PRESET, id);
+    localStorage.removeItem(KEY_HUE); // preset גובר על הסליידר
+  }
+
+  // ---------- טעינה ראשונית ----------
+  let hue = DEFAULT_HUE;
+  const savedPreset = localStorage.getItem(KEY_PRESET);
+  const savedHue = localStorage.getItem(KEY_HUE);
+
+  if (savedHue !== null && !isNaN(parseInt(savedHue))) {
+    // המשתמש השתמש בסליידר לאחרונה
+    hue = parseInt(savedHue);
+    applyHue(hue);
+  } else if (savedPreset) {
+    selectPreset(savedPreset);
+  } else {
+    selectPreset("blue"); // ברירת מחדל
+  }
+
+  document.getElementById("hue").addEventListener("input", e => {
+    hue = parseInt(e.target.value);
+    applyHue(hue);
+    localStorage.setItem(KEY_HUE, hue);
+    localStorage.removeItem(KEY_PRESET); // סליידר גובר על preset
+    highlightPreset(null);
+  });
+
+  function resetColors() {
+    localStorage.removeItem(KEY_HUE);
+    selectPreset("blue");
+    document.getElementById("hue").value = DEFAULT_HUE;
+  }
+
+  function togglePanel() {
+    document.getElementById("panel").classList.toggle("open");
+  }
+
+  // ---------- הצג/הסתר שניות ----------
+  let showSec = localStorage.getItem(KEY_SHOWSEC) !== "false"; // ברירת מחדל: מציג
+  document.getElementById("showSec").checked = showSec;
+  document.getElementById("showSec").addEventListener("change", e => {
+    showSec = e.target.checked;
+    localStorage.setItem(KEY_SHOWSEC, showSec);
+    lastStr = null;
+    update();
+  });
+
+  // ---------- גלגל מזל ----------
+  const wheelEnableEl = document.getElementById("wheelEnable");
+  const wheelSettingsEl = document.getElementById("wheelSettings");
+  const wheelSoundEl = document.getElementById("wheelSound");
+  const spinBtn = document.getElementById("spinBtn");
+  const stageEl = document.querySelector(".stage");
+  const wheelDisplay = document.getElementById("wheelDisplay");
+  const resultsListEl = document.getElementById("resultsList");
+
+  // מודל התוצאות: [{text, mode:"none"|"add"|"sub", minutes}]
+  let results = [];
+  const savedResults = localStorage.getItem(KEY_WHEEL_ITEMS);
+  if (savedResults) {
+    try { results = JSON.parse(savedResults); } catch { results = []; }
+  }
+  if (!Array.isArray(results) || results.length === 0) {
+    results = [
+      { text: "פרס!",     mode: "none", minutes: 0 },
+      { text: "עוד 10 דק'", mode: "add",  minutes: 10 },
+      { text: "אבוד 5 דק'", mode: "sub",  minutes: 5 },
+      { text: "נסה שוב",   mode: "none", minutes: 0 },
+    ];
+  }
+
+  let wheelOn = localStorage.getItem(KEY_WHEEL_ON) === "true";
+  wheelSoundEl.checked = localStorage.getItem(KEY_WHEEL_SOUND) !== "false";
+
+  function saveResults() {
+    const clean = results.map(r => ({ text: r.text, mode: r.mode, minutes: r.minutes }));
+    localStorage.setItem(KEY_WHEEL_ITEMS, JSON.stringify(clean));
+  }
+
+  function badgeText(r) {
+    if (!r.mode || r.mode === "none" || !r.minutes) return { txt: "", cls: "none" };
+    const sign = r.mode === "sub" ? "−" : "+";
+    return { txt: `${sign}${r.minutes} דק'`, cls: "" };
+  }
+
+  function renderResults() {
+    resultsListEl.innerHTML = "";
+    results.forEach((r, i) => {
+      const card = document.createElement("div");
+      card.className = "result-card" + (r._open ? " open" : "");
+      const b = badgeText(r);
+      card.innerHTML = `
+        <div class="card-head">
+          <input class="rtext" type="text" placeholder="שם התוצאה" value="${escapeHtml(r.text)}">
+          <span class="badge ${b.cls}">${b.txt}</span>
+          <button class="del-head" title="מחק תוצאה">🗑</button>
+          <span class="chevron">▼</span>
+        </div>
+        <div class="card-body">
+          <div class="card-body-inner">
+            <div class="eff-row">
+              <label class="eff-label">אפקט על הזמן כשהתוצאה יוצאת:</label>
+              <select class="rmode">
+                <option value="none">ללא</option>
+                <option value="add">➕ הוסף</option>
+                <option value="sub">➖ הורד</option>
+              </select>
+              <input class="rmin" type="number" min="0" value="${r.minutes || 0}">
+              <span style="font-size:13px;color:#0c3b25;font-weight:700">דקות</span>
+            </div>
+          </div>
+        </div>`;
+
+      const head = card.querySelector(".card-head");
+      const textIn = card.querySelector(".rtext");
+      const modeIn = card.querySelector(".rmode");
+      const minIn = card.querySelector(".rmin");
+      const delBtn = card.querySelector(".del-head");
+      const badge = card.querySelector(".badge");
+      modeIn.value = r.mode || "none";
+
+      // לחיצה על הכרטיס פותחת/סוגרת (חוץ מלחיצה על שדה הטקסט או המחיקה)
+      head.addEventListener("click", (e) => {
+        if (e.target === textIn || e.target === delBtn) return;
+        r._open = !card.classList.contains("open");
+        card.classList.toggle("open");
+      });
+      textIn.addEventListener("click", (e) => e.stopPropagation());
+
+      textIn.addEventListener("input", () => { results[i].text = textIn.value; saveResults(); });
+      modeIn.addEventListener("change", () => {
+        results[i].mode = modeIn.value; saveResults();
+        const nb = badgeText(results[i]);
+        badge.textContent = nb.txt; badge.className = "badge " + nb.cls;
+      });
+      minIn.addEventListener("input", () => {
+        results[i].minutes = parseInt(minIn.value) || 0; saveResults();
+        const nb = badgeText(results[i]);
+        badge.textContent = nb.txt; badge.className = "badge " + nb.cls;
+      });
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        results.splice(i, 1); saveResults(); renderResults();
+      });
+
+      resultsListEl.appendChild(card);
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  }
+
+  function addResult() {
+    results.push({ text: "", mode: "none", minutes: 0, _open: false });
+    saveResults();
+    renderResults();
+    const cards = resultsListEl.querySelectorAll(".rtext");
+    if (cards.length) cards[cards.length - 1].focus();
+  }
+
+  renderResults();
+
+  function refreshWheelUI() {
+    wheelEnableEl.checked = wheelOn;
+    wheelSettingsEl.style.display = wheelOn ? "block" : "none";
+    spinBtn.style.display = wheelOn ? "inline-block" : "none";
+  }
+  refreshWheelUI();
+
+  wheelEnableEl.addEventListener("change", e => {
+    wheelOn = e.target.checked;
+    localStorage.setItem(KEY_WHEEL_ON, wheelOn);
+    refreshWheelUI();
+  });
+  wheelSoundEl.addEventListener("change", e => {
+    localStorage.setItem(KEY_WHEEL_SOUND, e.target.checked);
+  });
+
+  // מחזיר את רשימת התוצאות התקינות (עם טקסט)
+  function getValidResults() {
+    return results.filter(r => r.text && r.text.trim().length > 0);
+  }
+
+  // ----- סאונד (Web Audio) -----
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+      catch { audioCtx = null; }
+    }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  }
+  function playTick() {
+    if (!wheelSoundEl.checked) return;
+    const ctx = ensureAudio(); if (!ctx) return;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "square";
+    o.frequency.value = 900;
+    g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.06);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.07);
+  }
+  function playWin() {
+    if (!wheelSoundEl.checked) return;
+    const ctx = ensureAudio(); if (!ctx) return;
+    const notes = [523, 659, 784, 1047]; // דו-מי-סול-דו
+    notes.forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "triangle";
+      o.frequency.value = f;
+      const t = ctx.currentTime + i * 0.11;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.22, t + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t); o.stop(t + 0.4);
+    });
+  }
+
+  // ----- הגלגול -----
+  let spinning = false;
+
+  function showWheelItem(text, landed) {
+    // fade רך בין פריטים
+    let cur = wheelDisplay.querySelector(".witem");
+    const next = document.createElement("div");
+    next.className = "witem";
+    next.textContent = text;
+    next.style.opacity = "0";
+    wheelDisplay.innerHTML = "";
+    wheelDisplay.appendChild(next);
+    void next.offsetWidth;
+    next.style.opacity = "1";
+    if (landed) {
+      wheelDisplay.classList.add("landed");
+      setTimeout(() => wheelDisplay.classList.remove("landed"), 500);
+    }
+  }
+
+  function spinWheel() {
+    if (spinning) return;
+    const valid = getValidResults();
+    if (valid.length < 2) {
+      alert("צריך לפחות 2 תוצאות בגלגל המזל (בהגדרות 🎨)");
+      return;
+    }
+    const winnerIdx = Math.floor(Math.random() * valid.length);
+    // שידור לכל החלונות (כולל OBS) — כולל האפקט של המנצח
+    const cmd = { t: Date.now(), results: valid, winnerIdx };
+    localStorage.setItem("live24_spin_cmd", JSON.stringify(cmd));
+    runSpin(valid, winnerIdx, true); // true = החלון הזה מיישם את אפקט הזמן
+  }
+
+  // האזנה לפקודת סיבוב מחלון אחר (חלון השליטה → חלון ה-OBS)
+  window.addEventListener("storage", (e) => {
+    if (e.key === "live24_spin_cmd" && e.newValue) {
+      try {
+        const cmd = JSON.parse(e.newValue);
+        if (cmd && cmd.results && typeof cmd.winnerIdx === "number" && !spinning) {
+          // רק חלון אחד מיישם את אפקט הזמן (החלון ששלח). כאן — לא מיישמים שוב.
+          runSpin(cmd.results, cmd.winnerIdx, false);
+        }
+      } catch {}
+    }
+  });
+
+  function runSpin(items, winnerIdx, applyEffect) {
+    if (spinning) return;
+    ensureAudio();
+    spinning = true;
+    spinBtn.disabled = true;
+    stageEl.classList.add("spinning");
+    const baseSteps = 30 + Math.floor(Math.random() * 12);
+    let step = 0;
+    let idx = Math.floor(Math.random() * items.length);
+
+    function nextStep() {
+      idx = (idx + 1) % items.length;
+      const isWinner = (step >= baseSteps && idx === winnerIdx);
+      showWheelItem(items[idx].text, isWinner);
+      playTick();
+      step++;
+
+      if (isWinner) {
+        finishSpin(items[winnerIdx], applyEffect);
+        return;
+      }
+      const progress = Math.min(1, step / (baseSteps + items.length));
+      const delay = 40 + Math.pow(progress, 3) * 360;
+      setTimeout(nextStep, delay);
+    }
+    nextStep();
+  }
+
+  function finishSpin(winner, applyEffect) {
+    playWin();
+    // יישום אפקט הזמן (רק בחלון ששלח את הפקודה)
+    if (applyEffect && winner.mode && winner.mode !== "none" && winner.minutes > 0) {
+      applyTimeEffect(winner.mode, winner.minutes);
+    }
+    // המתנה של 10 שניות ואז חזרה לטיימר
+    setTimeout(() => {
+      stageEl.classList.remove("spinning");
+      setTimeout(() => {
+        spinning = false;
+        spinBtn.disabled = false;
+      }, 650);
+    }, 10000);
+  }
+
+  // מוסיף/מוריד זמן מהטיימר לפי תוצאת הגלגל
+  function applyTimeEffect(mode, minutes) {
+    const deltaMs = minutes * 60 * 1000 * (mode === "sub" ? -1 : 1);
+    if (isPaused()) {
+      let remain = parseInt(localStorage.getItem(KEY_REMAIN)) || 0;
+      remain = Math.max(0, remain + deltaMs);
+      localStorage.setItem(KEY_REMAIN, remain);
+    } else {
+      let end = parseInt(localStorage.getItem(KEY_END)) || Date.now();
+      end = Math.max(Date.now(), end + deltaMs);
+      localStorage.setItem(KEY_END, end);
+    }
+    // עדכון המשך המלא אם הוספנו מעבר אליו
+    const full = parseInt(localStorage.getItem(KEY_FULL)) || 0;
+    const rem = getRemaining();
+    if (rem > full) localStorage.setItem(KEY_FULL, rem);
+  }
+
+  // ---------- טיימר ----------
+  if (params.has("reset") || (!localStorage.getItem(KEY_END) && !localStorage.getItem(KEY_REMAIN))) {
+    localStorage.setItem(KEY_REMAIN, TOTAL_HOURS * 3600 * 1000);
+    localStorage.setItem(KEY_PAUSED, "true");
+    localStorage.removeItem(KEY_END);
+    localStorage.setItem(KEY_FULL, TOTAL_HOURS * 3600 * 1000);
+  }
+
+  // אם אין משך מלא שמור (סשן ישן) — קבע לפי הזמן הנוכחי
+  if (!localStorage.getItem(KEY_FULL)) {
+    localStorage.setItem(KEY_FULL, Math.max(1, getRemaining()));
+  }
+
+  function isPaused() { return localStorage.getItem(KEY_PAUSED) === "true"; }
+
+  function getRemaining() {
+    if (isPaused()) return parseInt(localStorage.getItem(KEY_REMAIN)) || 0;
+    const end = parseInt(localStorage.getItem(KEY_END)) || Date.now();
+    return end - Date.now();
+  }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  function toggle() {
+    if (isPaused()) {
+      const remain = parseInt(localStorage.getItem(KEY_REMAIN)) || 0;
+      localStorage.setItem(KEY_END, Date.now() + remain);
+      localStorage.setItem(KEY_PAUSED, "false");
+    } else {
+      localStorage.setItem(KEY_REMAIN, Math.max(0, getRemaining()));
+      localStorage.setItem(KEY_PAUSED, "true");
+    }
+    refreshBtn(); update();
+  }
+
+  function askRestart() {
+    document.getElementById("confirmOverlay").classList.add("open");
+  }
+  function closeConfirm() {
+    document.getElementById("confirmOverlay").classList.remove("open");
+  }
+  function confirmRestart() {
+    closeConfirm();
+    restart();
+  }
+
+  // ---------- בורר זמן בסטייל טלפון ----------
+  const ITEM_H = 60; // חייב להתאים לגובה .item ב-CSS
+
+  function buildWheel(el, max) {
+    el.innerHTML = "";
+    // ריפוד עליון (שורה ריקה כדי שהראשון יגיע למרכז)
+    const padTop = document.createElement("div");
+    padTop.className = "pad";
+    el.appendChild(padTop);
+    for (let i = 0; i <= max; i++) {
+      const it = document.createElement("div");
+      it.className = "item";
+      it.textContent = pad(i);
+      it.dataset.val = i;
+      el.appendChild(it);
+    }
+    const padBot = document.createElement("div");
+    padBot.className = "pad";
+    el.appendChild(padBot);
+  }
+
+  function wheelValue(el) {
+    return Math.round(el.scrollTop / ITEM_H);
+  }
+
+  function setWheel(el, val) {
+    el.scrollTop = val * ITEM_H;
+    markSelected(el);
+  }
+
+  function markSelected(el) {
+    const val = wheelValue(el);
+    el.querySelectorAll(".item").forEach(it => {
+      it.classList.toggle("sel", parseInt(it.dataset.val) === val);
+    });
+  }
+
+  function attachWheel(el, max) {
+    buildWheel(el, max);
+    let t;
+    el.addEventListener("scroll", () => {
+      markSelected(el);
+      clearTimeout(t);
+      t = setTimeout(() => setWheel(el, wheelValue(el)), 90); // snap
+    });
+  }
+
+  const wH = document.getElementById("wheelH");
+  const wM = document.getElementById("wheelM");
+  const wS = document.getElementById("wheelS");
+  const manualH = document.getElementById("manualHours");
+  attachWheel(wH, 100);
+  attachWheel(wM, 59);
+  attachWheel(wS, 59);
+
+  let manualHoursActive = false;
+
+  // מחזיר את מספר השעות שנבחר — מהשדה הידני אם פעיל, אחרת מהגלגל
+  function getPickedHours() {
+    if (manualHoursActive) {
+      const v = parseInt(manualH.value);
+      return isNaN(v) || v < 0 ? 0 : v;
+    }
+    return wheelValue(wH);
+  }
+
+  function openManualHours() {
+    manualHoursActive = true;
+    manualH.value = wheelValue(wH);
+    manualH.style.display = "block";
+    wH.style.visibility = "hidden";
+    manualH.focus();
+    manualH.select();
+  }
+
+  // אם גוללים בחזרה על הגלגל — חוזרים למצב גלגל
+  wH.addEventListener("scroll", () => {
+    if (manualHoursActive) {
+      manualHoursActive = false;
+      manualH.style.display = "none";
+      wH.style.visibility = "visible";
+    }
+  });
+
+  function openTimePicker() {
+    manualHoursActive = false;
+    manualH.style.display = "none";
+    wH.style.visibility = "visible";
+
+    const totalSec = Math.floor(Math.max(0, getRemaining()) / 1000);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    document.getElementById("timeOverlay").classList.add("open");
+    requestAnimationFrame(() => {
+      if (h > 100) {
+        // ערך גבוה — פותח ישר במצב ידני
+        openManualHours();
+        manualH.value = h;
+      } else {
+        setWheel(wH, h);
+      }
+      setWheel(wM, m);
+      setWheel(wS, s);
+    });
+  }
+
+  function closeTimePicker() {
+    document.getElementById("timeOverlay").classList.remove("open");
+  }
+
+  function applyTimePicker() {
+    const h = getPickedHours();
+    const m = wheelValue(wM);
+    const s = wheelValue(wS);
+    const ms = (h * 3600 + m * 60 + s) * 1000;
+    localStorage.setItem(KEY_REMAIN, ms);
+    localStorage.setItem(KEY_PAUSED, "true");
+    localStorage.removeItem(KEY_END);
+    localStorage.setItem(KEY_FULL, ms);
+    document.getElementById("time").classList.remove("finished");
+    document.getElementById("label").textContent = "זמן שנותר";
+    lastStr = null;
+    closeTimePicker();
+    refreshBtn();
+    update();
+  }
+
+  function restart() {
+    // איפוס במצב עצור — הטיימר יעמוד עד שילחצו "המשך"
+    localStorage.setItem(KEY_REMAIN, TOTAL_HOURS * 3600 * 1000);
+    localStorage.setItem(KEY_PAUSED, "true");
+    localStorage.removeItem(KEY_END);
+    localStorage.setItem(KEY_FULL, TOTAL_HOURS * 3600 * 1000);
+    document.getElementById("time").classList.remove("finished");
+    document.getElementById("label").textContent = "זמן שנותר";
+    refreshBtn(); update();
+  }
+
+  function addHour() {
+    const ms = 3600 * 1000;
+    if (isPaused()) {
+      const remain = parseInt(localStorage.getItem(KEY_REMAIN)) || 0;
+      localStorage.setItem(KEY_REMAIN, remain + ms);
+    } else {
+      const end = parseInt(localStorage.getItem(KEY_END)) || Date.now();
+      localStorage.setItem(KEY_END, end + ms);
+    }
+    // הגדל את המשך המלא אם חרגנו ממנו (כדי שהבר לא יעבור 100%)
+    const full = parseInt(localStorage.getItem(KEY_FULL)) || 0;
+    const rem = getRemaining();
+    if (rem > full) localStorage.setItem(KEY_FULL, rem);
+    document.getElementById("time").classList.remove("finished");
+    document.getElementById("label").textContent = "זמן שנותר";
+    update();
+  }
+
+  function refreshBtn() {
+    document.getElementById("toggleBtn").textContent = isPaused() ? "▶️ המשך" : "⏸️ עצור";
+  }
+
+  // בונה/מעדכן את התווים עם cross-fade חלק רק על מה שהשתנה
+  function makeCh(ch) {
+    const span = document.createElement("span");
+    span.className = "ch " + (ch === ":" ? "colon" : "digit");
+    const layer = document.createElement("span");
+    layer.className = "layer";
+    layer.textContent = ch;
+    span.appendChild(layer);
+    span.dataset.val = ch;
+    return span;
+  }
+
+  function renderTime(str) {
+    const container = document.getElementById("time");
+
+    // בנייה מחדש אם מספר התווים השתנה
+    if (!lastStr || lastStr.length !== str.length) {
+      container.innerHTML = "";
+      for (const ch of str) container.appendChild(makeCh(ch));
+      lastStr = str;
+      return;
+    }
+
+    const spans = container.children;
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] !== lastStr[i]) {
+        const span = spans[i];
+        if (str[i] === ":") { span.dataset.val = ":"; continue; }
+
+        // שכבה חדשה שנכנסת (מתחילה שקופה)
+        const newLayer = document.createElement("span");
+        newLayer.className = "layer out";
+        newLayer.textContent = str[i];
+        span.appendChild(newLayer);
+
+        // הזזת השכבות הישנות ל-out (דהייה החוצה)
+        const layers = span.querySelectorAll(".layer");
+        // force reflow כדי שהמעבר יתפוס
+        void newLayer.offsetWidth;
+        newLayer.classList.remove("out"); // נכנס פנימה
+        layers.forEach(l => {
+          if (l !== newLayer) l.classList.add("out"); // ישנות יוצאות
+        });
+
+        span.dataset.val = str[i];
+
+        // ניקוי שכבות ישנות אחרי סיום המעבר
+        setTimeout(() => {
+          span.querySelectorAll(".layer.out").forEach(l => l.remove());
+        }, 550);
+      }
+    }
+    lastStr = str;
+  }
+
+  function setProgress(diff) {
+    const full = parseInt(localStorage.getItem(KEY_FULL)) || 0;
+    const fill = document.getElementById("progressFill");
+    if (!fill) return;
+    if (full <= 0) { fill.style.width = "100%"; return; }
+    const pct = Math.max(0, Math.min(100, (diff / full) * 100));
+    fill.style.width = pct + "%";
+  }
+
+  function update() {
+    let diff = getRemaining();
+    if (diff <= 0) {
+      renderTime(showSec ? "00:00:00" : "00:00");
+      document.getElementById("time").classList.add("finished");
+      document.getElementById("label").textContent = "הזמן נגמר! 🎉";
+      setProgress(0);
+      return;
+    }
+    const totalSec = Math.floor(diff / 1000);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    const str = showSec
+      ? pad(h) + ":" + pad(m) + ":" + pad(s)
+      : pad(h) + ":" + pad(m);
+    renderTime(str);
+    setProgress(diff);
+  }
+
+  refreshBtn();
+  update();
+  setInterval(update, 500);
+
+  // ---------- חיבור ל-Firebase ----------
+  // נקרא כשמגיע עדכון מהענן (ממחשב אחר) — מרענן את כל הממשק
+  window.__firebaseRemoteUpdate = function () {
+    // צבעים
+    const p = localStorage.getItem(KEY_PRESET);
+    const h = localStorage.getItem(KEY_HUE);
+    if (h !== null && !isNaN(parseInt(h))) {
+      applyHue(parseInt(h));
+      highlightPreset(null);
+    } else if (p) {
+      const found = PRESETS.find(x => x.id === p);
+      if (found) { applyColors(found); highlightPreset(p); }
+    }
+    // הצג שניות
+    showSec = localStorage.getItem(KEY_SHOWSEC) !== "false";
+    document.getElementById("showSec").checked = showSec;
+    // גלגל מזל
+    wheelOn = localStorage.getItem(KEY_WHEEL_ON) === "true";
+    wheelSoundEl.checked = localStorage.getItem(KEY_WHEEL_SOUND) !== "false";
+    const savedR = localStorage.getItem(KEY_WHEEL_ITEMS);
+    if (savedR) {
+      try {
+        const parsed = JSON.parse(savedR);
+        if (Array.isArray(parsed)) { results = parsed; renderResults(); }
+      } catch {}
+    }
+    refreshWheelUI();
+    // טיימר
+    lastStr = null;
+    refreshBtn();
+    update();
+  };
+
+  // אחרי שה-Firebase סיים לטעון את המצב מהענן — רענן הכל
+  document.addEventListener("firebase-ready", () => {
+    if (window.__firebaseRemoteUpdate) window.__firebaseRemoteUpdate();
+  });
+</script>
+</body>
+</html>
