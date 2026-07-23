@@ -889,12 +889,19 @@
     }).catch(e => console.warn("Spin state push failed:", e));
   };
 
-  // המצב הנוכחי זמין תמיד לסקריפט הראשי
-  window.__spinState = null;
+  // המצב הנוכחי זמין תמיד לסקריפט הראשי.
+  // חשוב: לא לאפס אם הסקריפט הראשי כבר קבע מצב מקומי (מרוץ טעינה).
+  if (typeof window.__spinState === "undefined") window.__spinState = null;
   window.__clientId = CLIENT_ID;
 
   onValue(spinRef, snap => {
-    window.__spinState = snap.val();
+    const remote = snap.val();
+    if (!remote || !remote.startAt) return; // אל תמחק מצב מקומי קיים
+    const local = window.__spinState;
+    // קח את החדש מביניהם — כך סיבוב מקומי טרי לא נדרס ע"י נתון ישן
+    if (!local || !local.startAt || remote.startAt >= local.startAt) {
+      window.__spinState = remote;
+    }
   });
 
   // חיווי חיבור
@@ -1274,12 +1281,16 @@
     const winnerIdx = Math.floor(Math.random() * valid.length);
     const startAt = Date.now();
 
+    const myId = window.__clientId || "local";
+    // 1) מפעילים מיד מקומית — לא מחכים לתשובה מהשרת
+    window.__spinState = { startAt, by: myId, results: valid, winnerIdx };
+    updateWheel();
+
+    // 2) ובמקביל משדרים לשאר המכשירים (OBS וכו')
     if (typeof window.__sendSpin === "function") {
       window.__sendSpin(valid, winnerIdx, startAt);
     } else {
-      // גיבוי ללא Firebase — מצב מקומי בלבד
-      window.__spinState = { startAt, by: "local", results: valid, winnerIdx };
-      console.warn("[wheel] Firebase לא מוכן — סיבוב מקומי");
+      console.warn("[wheel] Firebase לא מוכן — סיבוב מקומי בלבד");
     }
   }
 
