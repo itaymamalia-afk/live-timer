@@ -1255,35 +1255,53 @@
   }
 
   function spinWheel() {
-    if (spinning) return;
+    if (spinning) {
+      console.log("[wheel] כבר מסתובב");
+      return;
+    }
     const valid = getValidResults();
+    console.log("[wheel] תוצאות תקינות:", valid.length, valid);
     if (valid.length < 2) {
-      alert("צריך לפחות 2 תוצאות בגלגל המזל (בהגדרות 🎨)");
+      alert("צריך לפחות 2 תוצאות עם שם בגלגל המזל.\nכרגע יש: " + valid.length);
       return;
     }
     const winnerIdx = Math.floor(Math.random() * valid.length);
-    ensureAudio(); // הפעלת אודיו בלחיצת המשתמש
-    if (window.__sendSpin) {
-      // שידור דרך Firebase — יגיע לכל המכשירים כולל OBS
-      window.__sendSpin(valid, winnerIdx);
+    ensureAudio();
+
+    // תמיד מריצים מקומית מיד — כך הכפתור תמיד מגיב
+    runSpin(valid, winnerIdx, true);
+
+    // ובמקביל משדרים למכשירים אחרים (אם Firebase מחובר)
+    if (typeof window.__sendSpin === "function") {
+      try { window.__sendSpin(valid, winnerIdx); }
+      catch (e) { console.warn("[wheel] שידור נכשל:", e); }
     } else {
-      // גיבוי: אין Firebase — מריצים מקומית בלבד
-      runSpin(valid, winnerIdx, true);
+      console.warn("[wheel] Firebase לא מוכן — הסיבוב מקומי בלבד");
     }
   }
 
-  // נקרא כשמגיעה פקודת סיבוב מ-Firebase (מכל מכשיר, כולל זה)
-  window.__runSpinRemote = function (items, winnerIdx, applyEffect) {
+  // נקרא כשמגיעה פקודת סיבוב מ-Firebase ממכשיר אחר
+  window.__runSpinRemote = function (items, winnerIdx, isMine) {
+    // אם זו הפקודה שאנחנו שלחנו — כבר הרצנו אותה מקומית
+    if (isMine) return;
     if (spinning) return;
-    runSpin(items, winnerIdx, applyEffect);
+    runSpin(items, winnerIdx, false);
   };
 
   function runSpin(items, winnerIdx, applyEffect) {
     if (spinning) return;
+    // אימות שהאלמנטים קיימים
+    const stage = stageEl || document.querySelector(".stage");
+    const disp = wheelDisplay || document.getElementById("wheelDisplay");
+    if (!stage || !disp) {
+      console.error("[wheel] חסרים אלמנטים:", { stage: !!stage, display: !!disp });
+      alert("שגיאה: רכיבי הגלגל לא נמצאו בדף. נסה לרענן.");
+      return;
+    }
     ensureAudio();
     spinning = true;
-    spinBtn.disabled = true;
-    stageEl.classList.add("spinning");
+    if (spinBtn) spinBtn.disabled = true;
+    stage.classList.add("spinning");
     const baseSteps = 30 + Math.floor(Math.random() * 12);
     let step = 0;
     let idx = Math.floor(Math.random() * items.length);
@@ -1314,10 +1332,11 @@
     }
     // המתנה של 10 שניות ואז חזרה לטיימר
     setTimeout(() => {
-      stageEl.classList.remove("spinning");
+      const stage = stageEl || document.querySelector(".stage");
+      if (stage) stage.classList.remove("spinning");
       setTimeout(() => {
         spinning = false;
-        spinBtn.disabled = false;
+        if (spinBtn) spinBtn.disabled = false;
       }, 650);
     }, 10000);
   }
