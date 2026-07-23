@@ -876,33 +876,25 @@
     applyRemote(snap.val());
   });
 
-  // ===== ערוץ נפרד לפקודת סיבוב הגלגל =====
-  const spinRef = ref(db, "spinCommand");
-  let lastSpinAt = 0;
+  // ===== מצב הגלגל (state) — כמו הטיימר: כל חלון קורא ומחשב לבד =====
+  const spinRef = ref(db, "spinState");
 
-  // שליחת פקודת סיבוב לכל המכשירים (נקרא מהסקריפט הראשי)
-  window.__sendSpin = function (results, winnerIdx) {
+  // שומר את מצב הסיבוב בענן (נקרא מהסקריפט הראשי)
+  window.__sendSpin = function (results, winnerIdx, startAt) {
     set(spinRef, {
-      t: Date.now(),
-      by: CLIENT_ID,
+      startAt: startAt,      // מתי הסיבוב התחיל (חותמת זמן)
+      by: CLIENT_ID,         // מי התחיל (רק הוא מיישם את אפקט הזמן)
       results: results,
       winnerIdx: winnerIdx
-    }).catch(e => console.warn("Spin push failed:", e));
+    }).catch(e => console.warn("Spin state push failed:", e));
   };
 
+  // המצב הנוכחי זמין תמיד לסקריפט הראשי
+  window.__spinState = null;
+  window.__clientId = CLIENT_ID;
+
   onValue(spinRef, snap => {
-    const cmd = snap.val();
-    if (!cmd || !cmd.results) return;
-    // התעלם מפקודות ישנות (למשל בטעינת הדף)
-    if (cmd.t <= lastSpinAt) return;
-    // התעלם מפקודות ישנות מ-30 שניות
-    if (Date.now() - cmd.t > 30000) { lastSpinAt = cmd.t; return; }
-    lastSpinAt = cmd.t;
-    const isMine = cmd.by === CLIENT_ID;
-    if (window.__runSpinRemote) {
-      // רק החלון ששלח מיישם את אפקט הזמן
-      window.__runSpinRemote(cmd.results, cmd.winnerIdx, isMine);
-    }
+    window.__spinState = snap.val();
   });
 
   // חיווי חיבור
@@ -1235,8 +1227,6 @@
   }
 
   // ----- הגלגול -----
-  let spinning = false;
-
   function showWheelItem(text, landed) {
     // fade רך בין פריטים
     let cur = wheelDisplay.querySelector(".witem");
@@ -1254,91 +1244,120 @@
     }
   }
 
+  // ===== גלגל מזל מבוסס-זמן (כמו הטיימר) =====
+  // כל חלון מחשב לבד באיזה שלב הסיבוב נמצא, לפי startAt מ-Firebase.
+  // ככה גם OBS שנכנס באמצע — תופס את הגלגל במקום הנכון.
+
+  const SPIN_DURATION = 4200;   // משך הגלגול במילישניות
+  const HOLD_DURATION = 10000;  // כמה זמן להציג את התוצאה
+  const FADE_MS = 650;          // משך המעבר פנימה/החוצה
+
+  let lastShownText = null;     // כדי לא לצייר מחדש כל 100ms
+  let lastTickIdx = -1;         // כדי לנגן טיק רק כשהפריט מתחלף
+  let effectApplied = null;     // מזהה הסיבוב שכבר יישמנו לו אפקט זמן
+  let winSoundPlayed = null;    // מזהה הסיבוב שכבר ניגנו לו צליל ניצחון
+
   function spinWheel() {
-    if (spinning) {
-      console.log("[wheel] כבר מסתובב");
-      return;
-    }
     const valid = getValidResults();
-    console.log("[wheel] תוצאות תקינות:", valid.length, valid);
+    console.log("[wheel] תוצאות תקינות:", valid.length);
     if (valid.length < 2) {
       alert("צריך לפחות 2 תוצאות עם שם בגלגל המזל.\nכרגע יש: " + valid.length);
       return;
     }
-    const winnerIdx = Math.floor(Math.random() * valid.length);
-    ensureAudio();
-
-    // תמיד מריצים מקומית מיד — כך הכפתור תמיד מגיב
-    runSpin(valid, winnerIdx, true);
-
-    // ובמקביל משדרים למכשירים אחרים (אם Firebase מחובר)
-    if (typeof window.__sendSpin === "function") {
-      try { window.__sendSpin(valid, winnerIdx); }
-      catch (e) { console.warn("[wheel] שידור נכשל:", e); }
-    } else {
-      console.warn("[wheel] Firebase לא מוכן — הסיבוב מקומי בלבד");
-    }
-  }
-
-  // נקרא כשמגיעה פקודת סיבוב מ-Firebase ממכשיר אחר
-  window.__runSpinRemote = function (items, winnerIdx, isMine) {
-    // אם זו הפקודה שאנחנו שלחנו — כבר הרצנו אותה מקומית
-    if (isMine) return;
-    if (spinning) return;
-    runSpin(items, winnerIdx, false);
-  };
-
-  function runSpin(items, winnerIdx, applyEffect) {
-    if (spinning) return;
-    // אימות שהאלמנטים קיימים
-    const stage = stageEl || document.querySelector(".stage");
-    const disp = wheelDisplay || document.getElementById("wheelDisplay");
-    if (!stage || !disp) {
-      console.error("[wheel] חסרים אלמנטים:", { stage: !!stage, display: !!disp });
-      alert("שגיאה: רכיבי הגלגל לא נמצאו בדף. נסה לרענן.");
+    const st = window.__spinState;
+    // אם כבר רץ סיבוב — לא מתחילים חדש
+    if (st && st.startAt && (Date.now() - st.startAt) < (SPIN_DURATION + HOLD_DURATION)) {
+      console.log("[wheel] סיבוב כבר פעיל");
       return;
     }
     ensureAudio();
-    spinning = true;
-    if (spinBtn) spinBtn.disabled = true;
-    stage.classList.add("spinning");
-    const baseSteps = 30 + Math.floor(Math.random() * 12);
-    let step = 0;
-    let idx = Math.floor(Math.random() * items.length);
+    const winnerIdx = Math.floor(Math.random() * valid.length);
+    const startAt = Date.now();
 
-    function nextStep() {
-      idx = (idx + 1) % items.length;
-      const isWinner = (step >= baseSteps && idx === winnerIdx);
-      showWheelItem(items[idx].text, isWinner);
-      playTick();
-      step++;
-
-      if (isWinner) {
-        finishSpin(items[winnerIdx], applyEffect);
-        return;
-      }
-      const progress = Math.min(1, step / (baseSteps + items.length));
-      const delay = 40 + Math.pow(progress, 3) * 360;
-      setTimeout(nextStep, delay);
+    if (typeof window.__sendSpin === "function") {
+      window.__sendSpin(valid, winnerIdx, startAt);
+    } else {
+      // גיבוי ללא Firebase — מצב מקומי בלבד
+      window.__spinState = { startAt, by: "local", results: valid, winnerIdx };
+      console.warn("[wheel] Firebase לא מוכן — סיבוב מקומי");
     }
-    nextStep();
   }
 
-  function finishSpin(winner, applyEffect) {
-    playWin();
-    // יישום אפקט הזמן (רק בחלון ששלח את הפקודה)
-    if (applyEffect && winner.mode && winner.mode !== "none" && winner.minutes > 0) {
-      applyTimeEffect(winner.mode, winner.minutes);
+  // כמה זמן עבר מתחילת הסיבוב → איזה פריט להציג
+  // משתמשים בעקומת easing כדי שההחלפות יאטו בהדרגה
+  function spinIndexAt(elapsed, itemCount, winnerIdx) {
+    const t = Math.min(1, elapsed / SPIN_DURATION);
+    // ease-out: מתקדם מהר בהתחלה, איטי בסוף
+    const eased = 1 - Math.pow(1 - t, 3);
+    const TOTAL_ROTATIONS = 6; // כמה סבבים מלאים לפני העצירה
+    const totalSteps = TOTAL_ROTATIONS * itemCount + winnerIdx;
+    const stepNow = Math.floor(eased * totalSteps);
+    return stepNow % itemCount;
+  }
+
+  // נקרא בכל מחזור עדכון (כל 100ms) — מצייר את מצב הגלגל הנוכחי
+  function updateWheel() {
+    const stage = stageEl || document.querySelector(".stage");
+    if (!stage) return;
+
+    const st = window.__spinState;
+    if (!st || !st.startAt || !st.results || !st.results.length) {
+      if (stage.classList.contains("spinning")) stage.classList.remove("spinning");
+      return;
     }
-    // המתנה של 10 שניות ואז חזרה לטיימר
-    setTimeout(() => {
-      const stage = stageEl || document.querySelector(".stage");
-      if (stage) stage.classList.remove("spinning");
-      setTimeout(() => {
-        spinning = false;
-        if (spinBtn) spinBtn.disabled = false;
-      }, 650);
-    }, 10000);
+
+    const elapsed = Date.now() - st.startAt;
+    const items = st.results;
+    const spinId = st.startAt;
+
+    // הסיבוב הסתיים לגמרי — חזרה לטיימר
+    if (elapsed > SPIN_DURATION + HOLD_DURATION) {
+      if (stage.classList.contains("spinning")) {
+        stage.classList.remove("spinning");
+        lastShownText = null;
+        lastTickIdx = -1;
+      }
+      if (spinBtn) spinBtn.disabled = false;
+      return;
+    }
+
+    // בתוך הסיבוב — הצג את הגלגל
+    if (!stage.classList.contains("spinning")) {
+      stage.classList.add("spinning");
+    }
+    if (spinBtn) spinBtn.disabled = true;
+
+    const landed = elapsed >= SPIN_DURATION;
+    const idx = landed ? st.winnerIdx : spinIndexAt(elapsed, items.length, st.winnerIdx);
+    const item = items[idx];
+    if (!item) return;
+
+    // ציור רק כשהפריט מתחלף
+    if (item.text !== lastShownText) {
+      showWheelItem(item.text, landed);
+      lastShownText = item.text;
+      if (idx !== lastTickIdx && !landed) {
+        playTick();
+        lastTickIdx = idx;
+      }
+    }
+
+    // נחיתה: צליל ניצחון + אפקט זמן (פעם אחת בלבד)
+    if (landed) {
+      if (winSoundPlayed !== spinId) {
+        winSoundPlayed = spinId;
+        playWin();
+      }
+      // רק החלון שהתחיל את הסיבוב מיישם את שינוי הזמן
+      const isMine = st.by === window.__clientId || st.by === "local";
+      if (isMine && effectApplied !== spinId) {
+        effectApplied = spinId;
+        const w = items[st.winnerIdx];
+        if (w && w.mode && w.mode !== "none" && w.minutes > 0) {
+          applyTimeEffect(w.mode, w.minutes);
+        }
+      }
+    }
   }
 
   // מוסיף/מוריד זמן מהטיימר לפי תוצאת הגלגל
@@ -1653,6 +1672,8 @@
   refreshBtn();
   update();
   setInterval(update, 500);
+  // לולאה מהירה לגלגל — מחשבת את מצב הסיבוב מ-Firebase
+  setInterval(updateWheel, 100);
 
   // ---------- חיבור ל-Firebase ----------
   // נקרא כשמגיע עדכון מהענן (ממחשב אחר) — מרענן את כל הממשק
